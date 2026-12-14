@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LIZBA — 3D Jersey Vault &amp; Interactive Locker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Cinzel:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow: hidden;
+            height: 100dvh;
+            width: 100vw;
+            background: radial-gradient(circle at 50% 24%, #351216 0%, #16080a 52%, #070304 100%);
+            color: #f5f5f4;
+        }
+
+        body.theme-burgundy {
+            background: radial-gradient(circle at 50% 28%, #5e242b 0%, #341317 55%, #160709 100%);
+        }
+        body.theme-daylight {
+            background: radial-gradient(circle at 50% 30%, #f7f6f2 0%, #eae8e1 58%, #dbd9d0 100%);
+            color: #18181b;
+        }
+
+        #ambientStageBackdrop {
+            pointer-events: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            background:
+                radial-gradient(ellipse 55% 42% at 50% 14%, rgba(255, 195, 135, 0.16) 0%, transparent 70%),
+                repeating-linear-gradient(90deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 1px, transparent 1px, transparent 96px);
+        }
+
+        #webglStageContainer {
+            position: absolute;
+            inset: 0;
+            z-index: 10;
+            cursor: grab;
+            touch-action: none;
+        }
+        #webglStageContainer:active {
+            cursor: grabbing;
+        }
+
+        .glass-panel {
+            background: rgba(18, 12, 14, 0.82);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        }
+
+        input[type="range"] {
+            accent-color: #fbbf24;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 9999px; }
+    </style>
+</head>
+<body class="theme-locker flex flex-col justify-between relative">
+
+    <!-- Ambient Stage Spotlight -->
+    <div id="ambientStageBackdrop"></div>
+
+    <!-- ================= 1. CLEAN CUSTOMER TOP BAR ================= -->
+    <header id="topBar" class="relative z-40 w-full bg-black/55 backdrop-blur-xl border-b border-white/10 px-3 md:px-6 py-2 flex flex-col gap-2">
+        <div class="w-full flex items-center justify-between gap-2">
+            <!-- Left: Brand + Category Filters -->
+            <div class="flex items-center gap-2 md:gap-4 min-w-0">
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]"></span>
+                    <span class="text-white font-['Cinzel'] font-bold text-xs md:text-sm tracking-widest uppercase">LIZBA</span>
+                </div>
+
+                <!-- Clean Category Pills -->
+                <div class="flex items-center gap-1 bg-white/5 border border-white/10 rounded-full p-0.5 overflow-x-auto no-scrollbar" data-testid="category-filter-bar">
+                    <button onclick="filterRackByCategory('all')" id="catBtn_all" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-400 text-black transition shrink-0">All</button>
+                    <button onclick="filterRackByCategory('club')" id="catBtn_club" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition shrink-0">Clubs</button>
+                    <button onclick="filterRackByCategory('country')" id="catBtn_country" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition shrink-0">National</button>
+                    <button onclick="filterRackByCategory('retro')" id="catBtn_retro" class="px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition shrink-0">Retro</button>
+                </div>
+            </div>
+
+            <!-- Center (Desktop): Scrollable Club Selector Strip -->
+            <div class="hidden lg:flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 max-w-xl overflow-x-auto no-scrollbar">
+                <div id="clubQuickStripDesktop" class="flex items-center gap-1"></div>
+            </div>
+
+            <!-- Right: Admin Studio Toggle & Shopping Bag -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="toggleAdminStudio()" id="adminToggleBtn" data-testid="admin-studio-toggle" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white/10 hover:bg-white/20 text-neutral-200 border border-white/15 transition flex items-center gap-1.5">
+                    <span>⚙️</span>
+                    <span id="adminToggleLabel">Admin Studio</span>
+                </button>
+
+                <button onclick="toggleBagDrawer(true)" class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-emerald-400 text-neutral-950 hover:bg-emerald-300 transition flex items-center gap-1.5 shadow-md">
+                    <span>Bag</span>
+                    <span id="headerBagCount" class="px-1.5 py-0.2 bg-black/85 text-emerald-300 rounded-full text-[10px] font-bold">1</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile / Tablet Scrollable Club Strip -->
+        <div class="flex lg:hidden items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            <div id="clubQuickStripMobile" class="flex items-center gap-1"></div>
+        </div>
+    </header>
+
+    <!-- ================= 2. MAIN 3D WEBGL INTERACTIVE RACK STAGE ================= -->
+    <main class="relative flex-1 w-full flex flex-col items-center justify-between overflow-hidden">
+
+        <!-- THREE.JS REAL-TIME 3D CLOTH & RACK CANVAS -->
+        <div id="webglStageContainer" aria-label="Interactive 3D Jersey Rack"></div>
+
+        <!-- Minimal Top Stage Controls (Only shown when zoomed into 360° Solo Inspection — framed over left/center stage) -->
+        <div id="soloTopControls" class="relative z-30 w-full md:w-[calc(100vw-430px)] mr-auto px-3 md:px-7 hidden items-center justify-between pointer-events-auto mt-2.5">
+            <button onclick="switchStage('rack')" data-testid="solo-back-to-rack-btn" class="px-3.5 py-1.5 rounded-full bg-black/75 hover:bg-black/90 text-white border border-amber-400/30 text-[11px] font-bold flex items-center gap-1.5 shadow-lg backdrop-blur-md transition">
+                <span class="text-amber-400">←</span>
+                <span>Back to Locker Rack</span>
+            </button>
+
+            <div class="flex items-center bg-black/75 backdrop-blur-md border border-white/15 rounded-full p-0.5 space-x-0.5 shadow-lg">
+                <button onclick="setCameraPreset('full')" id="camBtn_full" class="cam-preset-btn px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-black transition">Full 3D</button>
+                <button onclick="setCameraPreset('side')" id="camBtn_side" data-testid="cam-preset-side-btn" class="cam-preset-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition">90° Side</button>
+                <button onclick="setCameraPreset('crest')" id="camBtn_crest" class="cam-preset-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition">Crest</button>
+                <button onclick="setCameraPreset('collar')" id="camBtn_collar" id-alias="collar" class="cam-preset-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neutral-300 hover:text-white transition">Collar</button>
+                <button onclick="flipGarmentSide()" class="px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-300 hover:text-white transition">↻ Flip 180°</button>
+            </div>
+        </div>
+
+        <!-- ================= 3A. TWO-STATE RIGHT-SIDE SOLO CUSTOMER CARD (SD HUESCA / BELLOSTAS STYLE) ================= -->
+        <aside id="customerSoloCard" data-testid="customer-solo-card" class="fixed right-3 md:right-7 top-[58px] bottom-9 w-[calc(100vw-1.5rem)] sm:w-[360px] md:w-[390px] max-h-[54dvh] md:max-h-[calc(100dvh-96px)] mt-auto md:mt-0 glass-panel rounded-2xl text-white z-40 translate-y-[120%] md:translate-y-0 md:translate-x-[120%] opacity-0 pointer-events-none transition-all duration-300 flex flex-col justify-between overflow-hidden border border-amber-400/25 shadow-[-20px_0_60px_rgba(0,0,0,0.75)]">
+
+            <!-- STATE 1: INSPECT VIEW (SQUAD SHEET, SPECS & "MAKE IT YOURS" CTA) -->
+            <div id="soloCardInspectView" class="flex flex-col justify-between h-full overflow-y-auto p-4 md:p-5 space-y-3.5">
+                <div class="space-y-3">
+                    <!-- Top Nav Row inside Card -->
+                    <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                            <span id="soloCardCategoryTag" class="font-mono text-[10px] uppercase tracking-widest text-amber-300 font-bold">OFFICIAL LOCKER ARCHIVE</span>
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <button onclick="stepSoloGarment(-1)" class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-xs font-bold transition" title="Previous Jersey">‹</button>
+                            <button onclick="stepSoloGarment(1)" class="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center text-xs font-bold transition" title="Next Jersey">›</button>
+                            <button onclick="switchStage('rack')" class="ml-1 px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-300 hover:text-white transition">✕ Close</button>
+                        </div>
+                    </div>
+
+                    <!-- Big Squad Number + Player Name + Club Header -->
+                    <div class="flex items-center justify-between gap-3 pt-0.5">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div id="soloCardBigNum" class="font-['Oswald'] text-4xl md:text-5xl font-bold text-amber-400 leading-none tracking-tight drop-shadow-[0_4px_12px_rgba(251,191,36,0.3)]">
+                                19
+                            </div>
+                            <div class="min-w-0">
+                                <div id="soloCardPlayerName" class="font-['Oswald'] text-lg md:text-xl font-bold tracking-wide text-white uppercase truncate">
+                                    LAMINE YAMAL
+                                </div>
+                                <div class="flex items-center gap-1.5 mt-0.5">
+                                    <img id="soloCardClubCrest" src="" alt="" class="w-4 h-4 object-contain hidden" />
+                                    <span id="soloCardClubName" class="text-xs font-semibold text-neutral-300 truncate">FC Barcelona</span>
+                                    <span class="text-neutral-600">·</span>
+                                    <span id="soloCardEditionBadge" class="text-[11px] font-mono text-amber-300">26/27 Home</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="soloCardPriceBadge" class="px-3 py-1 rounded-full bg-emerald-400 text-neutral-950 font-extrabold text-xs md:text-sm shrink-0 shadow">
+                            ₦18,500
+                        </div>
+                    </div>
+
+                    <!-- Colorway Edition Selector (Home / Away / Third) -->
+                    <div class="bg-black/40 border border-white/10 rounded-xl p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between text-[10px] font-mono uppercase text-neutral-400">
+                            <span>Select Kit Edition</span>
+                            <button onclick="flipGarmentSide()" class="text-amber-300 hover:underline font-semibold">↻ Flip Front / Back</button>
+                        </div>
+                        <div id="soloCardVariantRow" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+                    </div>
+
+                    <!-- 2x2 Technical Specs Grid -->
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <div class="bg-white/5 border border-white/10 rounded-xl p-2.5">
+                            <div class="text-[9px] font-mono uppercase text-neutral-400">Kit Supplier</div>
+                            <div id="soloSpecBrand" class="font-bold text-white mt-0.5">Nike · DRI-FIT ADV</div>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 rounded-xl p-2.5">
+                            <div class="text-[9px] font-mono uppercase text-neutral-400">Front Sponsor</div>
+                            <div id="soloSpecSponsor" class="font-bold text-white mt-0.5 truncate">SPOTIFY</div>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 rounded-xl p-2.5">
+                            <div class="text-[9px] font-mono uppercase text-neutral-400">Sleeve Badge</div>
+                            <div id="soloSpecPatch" class="font-bold text-amber-300 mt-0.5 truncate">MIDEA · LA LIGA</div>
+                        </div>
+                        <div class="bg-white/5 border border-white/10 rounded-xl p-2.5">
+                            <div class="text-[9px] font-mono uppercase text-neutral-400">Fit Profile</div>
+                            <div class="font-bold text-emerald-300 mt-0.5">3D Player Issue</div>
+                        </div>
+                    </div>
+
+                    <!-- Kit Design Story -->
+                    <p id="soloCardStoryText" class="text-[11px] text-neutral-300 leading-relaxed bg-black/35 border border-white/10 rounded-xl p-2.5">
+                        Multi-width Blaugrana gradient stripes with yellow Spotify disc &amp; Barça Foundation back.
+                    </p>
+                </div>
+
+                <!-- Primary "MAKE IT YOURS" CTA + Quick Buy Footer -->
+                <div class="pt-2 border-t border-white/10 space-y-2 shrink-0">
+                    <button type="button" onclick="switchSoloCardState('customize')" data-testid="make-it-yours-btn" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-neutral-950 font-extrabold text-xs uppercase tracking-wider transition shadow-[0_8px_25px_rgba(251,191,36,0.35)] flex items-center justify-center gap-2">
+                        <span>✨ MAKE IT YOURS (CUSTOMIZE)</span>
+                        <span>→</span>
+                    </button>
+
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="addActiveToBag()" class="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold text-xs transition">
+                            🛒 Quick Add to Bag (<span id="quickBuySizeLabel">L</span>)
+                        </button>
+                        <button type="button" onclick="flipGarmentSide()" class="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/15 text-neutral-200 border border-white/10 text-xs font-semibold transition" title="Rotate 180°">
+                            ↻ 180°
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STATE 2: "MAKE IT YOURS" LIVE CUSTOMIZER & SIZE VIEW (ROTATES 3D SHIRT TO BACK!) -->
+            <div id="soloCardCustomizeView" class="hidden flex-col justify-between h-full overflow-y-auto p-4 md:p-5 space-y-3.5">
+                <div class="space-y-3.5">
+                    <!-- Top Back Button -->
+                    <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+                        <button type="button" onclick="switchSoloCardState('inspect')" data-testid="back-to-specs-btn" class="text-[11px] font-bold text-amber-300 hover:text-amber-200 flex items-center gap-1 transition">
+                            <span>←</span>
+                            <span>Back to Kit Specs</span>
+                        </button>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                            LIVE 3D BACK PRINT
+                        </span>
+                    </div>
+
+                    <!-- Header -->
+                    <div>
+                        <h3 class="font-['Oswald'] text-xl md:text-2xl font-bold uppercase tracking-wide text-white">
+                            MAKE IT YOURS
+                        </h3>
+                        <p class="text-[11px] text-neutral-400 mt-0.5">
+                            Type your name &amp; squad number below — watch the 3D jersey update live on the hanger.
+                        </p>
+                    </div>
+
+                    <!-- Live Name & Number Inputs -->
+                    <div class="bg-black/45 border border-white/15 rounded-xl p-3 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">1. Custom Back Print</span>
+                            <label class="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                                <input type="checkbox" id="soloShowBackPrintToggle" checked onchange="toggleBackSquadPrint(this.checked)" class="rounded accent-amber-400" />
+                                <span class="text-neutral-300">Print on Back</span>
+                            </label>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2">
+                            <div class="col-span-2">
+                                <label class="block text-[10px] text-neutral-400 mb-1">PLAYER / CUSTOM NAME</label>
+                                <input id="soloCustomNameInput" data-testid="solo-custom-name-input" type="text" maxlength="12" placeholder="LAMINE YAMAL"
+                                       oninput="handleSoloCardCustomPrint('name', this.value)"
+                                       class="w-full bg-black/60 border border-white/20 rounded-lg px-3 py-2 text-xs font-bold uppercase tracking-wider text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400" />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-neutral-400 mb-1">NUMBER</label>
+                                <input id="soloCustomNumInput" data-testid="solo-custom-num-input" type="text" maxlength="2" placeholder="19"
+                                       oninput="handleSoloCardCustomPrint('num', this.value)"
+                                       class="w-full text-center bg-black/60 border border-white/20 rounded-lg px-2 py-2 text-sm font-['Oswald'] font-bold text-amber-300 placeholder-neutral-500 focus:outline-none focus:border-amber-400" />
+                            </div>
+                        </div>
+
+                        <!-- Quick Squad Number Presets -->
+                        <div class="flex items-center justify-between gap-1 pt-0.5">
+                            <span class="text-[10px] text-neutral-400">Quick #:</span>
+                            <div class="flex items-center gap-1">
+                                <button type="button" onclick="applyQuickSquadNumber('7')" class="px-2 py-0.5 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-[10px] font-bold transition">7</button>
+                                <button type="button" onclick="applyQuickSquadNumber('8')" class="px-2 py-0.5 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-[10px] font-bold transition">8</button>
+                                <button type="button" onclick="applyQuickSquadNumber('9')" class="px-2 py-0.5 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-[10px] font-bold transition">9</button>
+                                <button type="button" onclick="applyQuickSquadNumber('10')" class="px-2 py-0.5 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-[10px] font-bold transition">10</button>
+                                <button type="button" onclick="applyQuickSquadNumber('19')" class="px-2 py-0.5 rounded bg-white/10 hover:bg-amber-400 hover:text-black text-[10px] font-bold transition">19</button>
+                                <button type="button" onclick="resetToClubStarPrint()" class="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 text-[10px] text-neutral-300 transition">Reset Star</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pitch Size Selector -->
+                    <div class="bg-black/45 border border-white/15 rounded-xl p-3 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-bold">2. Select Your Size</span>
+                            <span class="text-[10px] text-emerald-300 font-semibold">✓ In Stock · Ships Ready</span>
+                        </div>
+                        <div class="grid grid-cols-5 gap-1.5">
+                            <button type="button" onclick="selectSize('S')" data-size="S" class="size-pill py-2 rounded-lg text-xs font-bold border border-white/15 bg-white/5 text-neutral-200 transition">S</button>
+                            <button type="button" onclick="selectSize('M')" data-size="M" class="size-pill py-2 rounded-lg text-xs font-bold border border-white/15 bg-white/5 text-neutral-200 transition">M</button>
+                            <button type="button" onclick="selectSize('L')" data-size="L" class="size-pill py-2 rounded-lg text-xs font-bold border border-amber-400 bg-amber-400 text-black transition">L</button>
+                            <button type="button" onclick="selectSize('XL')" data-size="XL" class="size-pill py-2 rounded-lg text-xs font-bold border border-white/15 bg-white/5 text-neutral-200 transition">XL</button>
+                            <button type="button" onclick="selectSize('2XL')" data-size="2XL" class="size-pill py-2 rounded-lg text-xs font-bold border border-white/15 bg-white/5 text-neutral-200 transition">2XL</button>
+                        </div>
+                    </div>
+
+                    <!-- Live Summary Pill -->
+                    <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                        <div>
+                            <div id="soloCustomSummaryTitle" class="font-bold text-white">FC Barcelona · 26/27 Home</div>
+                            <div id="soloCustomSummarySub" class="text-[11px] text-amber-300 font-mono">Size L · Print: #19 LAMINE YAMAL</div>
+                        </div>
+                        <div id="soloCustomSummaryPrice" class="text-sm font-extrabold text-emerald-400">₦18,500</div>
+                    </div>
+                </div>
+
+                <!-- Add Custom Jersey to Bag CTA -->
+                <div class="pt-2 border-t border-white/10 space-y-2 shrink-0">
+                    <button type="button" onclick="addActiveToBag()" data-testid="solo-add-to-bag-btn" class="w-full py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-neutral-950 font-extrabold text-xs uppercase tracking-wider transition shadow-[0_8px_25px_rgba(52,211,153,0.35)] flex items-center justify-center gap-2">
+                        <span>🛒 ADD CUSTOM JERSEY TO BAG</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- ================= 3B. SLEEK BOTTOM RACK DOCK (SHOWN IN RACK MODE SO BENCH & BOOTS ARE VISIBLE!) ================= -->
+        <div id="customerShoppingDock" class="relative z-30 mb-7 md:mb-8 px-2.5 w-full max-w-xl pointer-events-auto mt-auto transition-all duration-300">
+            <!-- Compact Rack Bar -->
+            <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border border-white/15">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <img id="dockClubCrestImg" src="" alt="" class="w-6 h-6 object-contain shrink-0 hidden" />
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h2 id="rackDynamicLabel" class="text-xs sm:text-sm font-bold text-white truncate">
+                                FC Barcelona · 26/27 Home
+                            </h2>
+                            <span id="rackDynamicPrice" class="text-[11px] font-extrabold text-emerald-950 bg-emerald-400 px-2 py-0.5 rounded-full shrink-0">
+                                ₦18,500
+                            </span>
+                        </div>
+                        <p class="text-[10px] text-neutral-400 hidden sm:block">
+                            Hover rail to riffle hangers · Click any jersey to pull forward &amp; customize
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 ml-auto">
+                    <!-- Home / Away / Third Swatches -->
+                    <div id="rackVariantBar" class="flex items-center gap-1 bg-black/40 p-1 rounded-full border border-white/10 overflow-x-auto no-scrollbar"></div>
+
+                    <button onclick="openSoloView(activeIdx)" data-testid="rack-inspect-btn" class="px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] font-extrabold transition shadow-md shrink-0">
+                        ✨ Inspect &amp; Buy
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- SD HUESCA STYLE BOTTOM LOCKER BROADCAST TICKER -->
+        <div id="lockerBroadcastTicker" class="fixed bottom-0 left-0 right-0 h-6 bg-gradient-to-r from-[#5a141e] via-[#7c1d2b] to-[#5a141e] border-t border-amber-400/30 z-30 flex items-center justify-center px-4 text-[10px] font-mono uppercase tracking-widest text-amber-200/90 pointer-events-none overflow-hidden whitespace-nowrap">
+            <span>LIZBA 3D STADIUM LOCKER VAULT &nbsp;·&nbsp; MOVE CURSOR ACROSS RACK TO RIFFLE HANGERS &nbsp;·&nbsp; CLICK ANY SHIRT FOR 360° SPOTLIGHT &amp; LIVE BACK CUSTOMIZATION</span>
+        </div>
+    </main>
+
+    <!-- ================= 4. RIGHT-SIDE ADMIN STUDIO DRAWER (REAL-TIME 3D PREVIEW — NEVER COVERS THE SHIRT!) ================= -->
+    <aside id="adminStudioDrawer" class="fixed right-0 top-[50px] bottom-0 w-full md:w-[410px] max-h-[52dvh] md:max-h-none mt-auto md:mt-0 bg-[#121216]/95 backdrop-blur-2xl text-white border-t md:border-t-0 md:border-l border-white/15 z-40 translate-y-full md:translate-y-0 md:translate-x-full transition-transform duration-300 flex flex-col justify-between shadow-[-20px_0_50px_rgba(0,0,0,0.65)] rounded-t-2xl md:rounded-none pointer-events-auto">
+        <!-- Admin Studio Header -->
+        <div class="p-3.5 md:p-4 border-b border-white/10 flex items-center justify-between shrink-0">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="text-amber-400 font-bold text-sm">⚙️ 3D Jersey Admin Studio</span>
+                    <span class="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">LIVE 3D FIT</span>
+                </div>
+                <p class="text-[11px] text-neutral-400 mt-0.5">
+                    Adjust pan, zoom &amp; appearance on the right while watching the 3D jersey update live on the left.
+                </p>
+            </div>
+            <button onclick="toggleAdminStudio(false)" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm font-bold shrink-0">×</button>
+        </div>
+
+        <!-- Admin Mode Switcher Tabs: Edit Existing vs Add New Jersey -->
+        <div class="px-3.5 pt-2.5 shrink-0">
+            <div class="grid grid-cols-2 gap-1.5 bg-black/50 p-1 rounded-xl border border-white/10 text-xs">
+                <button type="button" id="adminTabEditBtn" onclick="switchAdminTab('edit')" class="py-1.5 rounded-lg font-bold bg-amber-400 text-neutral-950 transition">
+                    🎨 Edit Active Shirt
+                </button>
+                <button type="button" id="adminTabNewBtn" onclick="switchAdminTab('new')" class="py-1.5 rounded-lg font-semibold text-neutral-300 hover:text-white transition">
+                    ➕ Add New Jersey
+                </button>
+            </div>
+        </div>
+
+        <!-- Scrollable Real-Time Admin Controls Body -->
+        <div class="p-3.5 md:p-4 space-y-3.5 overflow-y-auto flex-1 text-xs">
+
+            <!-- Target Jersey & Variant Selector (Shown in Edit Tab) -->
+            <div id="adminExistingSelectorBox" class="bg-white/5 p-3 rounded-xl border border-white/10 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-[11px] text-neutral-400 font-semibold">Target Rack Jersey:</label>
+                    <select id="adminTargetJerseySelect" onchange="onAdminSelectTargetJersey(this.value)" class="flex-1 bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-bold text-amber-300 focus:outline-none focus:border-amber-400"></select>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-neutral-400 font-semibold">Kit Edition:</span>
+                    <div id="adminVariantSelectRow" class="flex items-center gap-1"></div>
+                </div>
+            </div>
+
+            <!-- Live Draft Banner (Shown in Add New Jersey Tab) -->
+            <div id="adminNewDraftBanner" class="hidden bg-amber-400/15 border border-amber-400/40 rounded-xl p-2.5 text-[11px] text-amber-200">
+                <b>✨ Live 3D Draft Active:</b> A new 3D jersey is now on the hanger to the left. Upload Front/Back photos below and pan/zoom them in real time!
+            </div>
+
+            <!-- STEP 1: UPLOAD FRONT & BACK PHOTOS + REAL-TIME PAN, ZOOM & WIDTH SLIDERS -->
+            <div class="bg-black/45 border border-white/10 rounded-xl p-3 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="font-mono text-[10px] uppercase tracking-wider text-amber-300 font-bold" id="slidersSideTitle">
+                        1. REAL-TIME PHOTO WRAP &amp; PAN (FRONT)
+                    </span>
+                    <div class="flex items-center bg-white/10 p-0.5 rounded-lg border border-white/10 space-x-0.5">
+                        <button type="button" id="wrapTabFrontBtn" onclick="setWrapEditSide('front')" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-400 text-black transition">
+                            Front Side
+                        </button>
+                        <button type="button" id="wrapTabBackBtn" onclick="setWrapEditSide('back')" class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-neutral-300 hover:text-white transition">
+                            Back Side
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Upload Front & Back Kit Images -->
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="flex flex-col items-center justify-center border border-dashed border-amber-400/50 hover:border-amber-400 rounded-xl p-2.5 cursor-pointer bg-white/5 hover:bg-white/10 transition text-center">
+                        <span class="font-bold text-amber-300 text-[11px]">👕 Upload Front Photo</span>
+                        <span id="adminFrontUploadStatus" class="text-[10px] text-neutral-400 mt-0.5 truncate max-w-full">Click to choose image</span>
+                        <input type="file" id="kitFileInputFront" accept="image/*" class="hidden" onchange="handleKitFileUploadSide(event, 'front')" />
+                    </label>
+
+                    <label class="flex flex-col items-center justify-center border border-dashed border-emerald-400/50 hover:border-emerald-400 rounded-xl p-2.5 cursor-pointer bg-white/5 hover:bg-white/10 transition text-center">
+                        <span class="font-bold text-emerald-300 text-[11px]">🔟 Upload Back Photo</span>
+                        <span id="adminBackUploadStatus" class="text-[10px] text-neutral-400 mt-0.5 truncate max-w-full">Click to choose image</span>
+                        <input type="file" id="kitFileInputBack" accept="image/*" class="hidden" onchange="handleKitFileUploadSide(event, 'back')" />
+                    </label>
+                </div>
+
+                <!-- Live Pan X, Pan Y, Zoom Scale, and Wrap Width Sliders -->
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-0.5">
+                            <span class="text-neutral-300">Pan X (Left ↔ Right)</span>
+                            <span id="valPanX" class="font-mono text-amber-300">0%</span>
+                        </div>
+                        <input type="range" id="sliderPanX" min="-40" max="40" step="1" value="0" oninput="onWrapSliderChange()" class="w-full" />
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-0.5">
+                            <span class="text-neutral-300">Pan Y (Collar ↕ Hem)</span>
+                            <span id="valPanY" class="font-mono text-amber-300">0%</span>
+                        </div>
+                        <input type="range" id="sliderPanY" min="-40" max="40" step="1" value="0" oninput="onWrapSliderChange()" class="w-full" />
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-0.5">
+                            <span class="text-neutral-300">Zoom / Scale</span>
+                            <span id="valScale" class="font-mono text-amber-300">100%</span>
+                        </div>
+                        <input type="range" id="sliderScale" min="60" max="150" step="1" value="100" oninput="onWrapSliderChange()" class="w-full" />
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between text-[10px] mb-0.5">
+                            <span class="text-neutral-300">3D Wrap Width</span>
+                            <span id="valWrapWidth" class="font-mono text-amber-300">100%</span>
+                        </div>
+                        <input type="range" id="sliderWrapWidth" min="65" max="150" step="1" value="100" oninput="onWrapSliderChange()" class="w-full" />
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-1 border-t border-white/10 text-[11px]">
+                    <button type="button" onclick="resetActiveWrapSliders()" class="text-neutral-400 hover:text-white underline">
+                        Reset Pan/Zoom
+                    </button>
+                    <button type="button" onclick="resetCustomKitTexture()" class="text-rose-400 hover:underline">
+                        Restore Original Photo
+                    </button>
+                </div>
+            </div>
+
+            <!-- STEP 2: EDIT JERSEY DETAILS, PRICE & APPEARANCE IN REAL TIME -->
+            <div class="bg-white/5 border border-white/10 rounded-xl p-3 space-y-2.5">
+                <div class="font-mono text-[10px] uppercase tracking-wider text-amber-300 font-bold">
+                    2. JERSEY DETAILS, PRICE &amp; 3D TRIM COLORS
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Club / Country Name</label>
+                        <input type="text" id="adminClubNameInput" oninput="onAdminFieldLiveEdit()" placeholder="e.g. Arsenal FC" class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Kit Edition Label</label>
+                        <input type="text" id="adminEditionInput" oninput="onAdminFieldLiveEdit()" placeholder="e.g. 26/27 Home" class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400" />
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Price (₦ Naira)</label>
+                        <input type="number" id="adminPriceInput" oninput="onAdminFieldLiveEdit()" value="18500" class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 focus:outline-none focus:border-amber-400" />
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Category</label>
+                        <select id="adminCategoryInput" onchange="onAdminFieldLiveEdit()" class="w-full bg-black/50 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400">
+                            <option value="club">🏟️ Club</option>
+                            <option value="country">🌍 National Team</option>
+                            <option value="retro">🏆 Retro Vault</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Default Back Name</label>
+                        <input type="text" id="adminPlayerNameInput" oninput="onAdminFieldLiveEdit()" placeholder="SAKA" class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs uppercase text-white focus:outline-none focus:border-amber-400" />
+                    </div>
+
+                    <div>
+                        <label class="block text-[10px] text-neutral-400 mb-0.5">Default Back Number</label>
+                        <input type="text" id="adminPlayerNumInput" maxlength="2" oninput="onAdminFieldLiveEdit()" placeholder="7" class="w-full bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-bold text-amber-300 focus:outline-none focus:border-amber-400" />
+                    </div>
+                </div>
+
+                <!-- 3D Trim, Sleeve & Number Colors -->
+                <div class="grid grid-cols-4 gap-1.5 pt-1">
+                    <label class="bg-black/40 p-1.5 rounded-lg border border-white/10 flex flex-col items-center gap-1 cursor-pointer">
+                        <span class="text-[9px] text-neutral-400">Torso</span>
+                        <input type="color" id="adminTorsoColor" oninput="onAdminFieldLiveEdit()" value="#b91c1c" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+                    </label>
+                    <label class="bg-black/40 p-1.5 rounded-lg border border-white/10 flex flex-col items-center gap-1 cursor-pointer">
+                        <span class="text-[9px] text-neutral-400">Sleeves</span>
+                        <input type="color" id="adminSleeveColor" oninput="onAdminFieldLiveEdit()" value="#ffffff" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+                    </label>
+                    <label class="bg-black/40 p-1.5 rounded-lg border border-white/10 flex flex-col items-center gap-1 cursor-pointer">
+                        <span class="text-[9px] text-neutral-400">Collar/Cuff</span>
+                        <input type="color" id="adminCollarColor" oninput="onAdminFieldLiveEdit()" value="#111111" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+                    </label>
+                    <label class="bg-black/40 p-1.5 rounded-lg border border-white/10 flex flex-col items-center gap-1 cursor-pointer">
+                        <span class="text-[9px] text-neutral-400">Number</span>
+                        <input type="color" id="adminNumColor" oninput="onAdminFieldLiveEdit()" value="#ffffff" class="w-6 h-6 rounded cursor-pointer bg-transparent border-0" />
+                    </label>
+                </div>
+            </div>
+
+            <!-- STEP 3: STUDIO ENVIRONMENT & RACK TOOLS -->
+            <div class="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                <button type="button" onclick="cycleWindPhysics()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 font-semibold transition">
+                    💨 <span id="windModeLabel">Flowing Wind</span>
+                </button>
+                <button type="button" onclick="cycleStudioTheme()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-neutral-200 font-semibold transition">
+                    🎬 <span id="themeSwitchLabel">Locker Stage</span>
+                </button>
+                <button type="button" onclick="exportVaultCatalogJson()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-300 font-semibold transition" title="Export JSON config for fast website integration">
+                    ⬇ Export JSON
+                </button>
+            </div>
+        </div>
+
+        <!-- Admin Permanent Save Footer -->
+        <div class="p-3.5 border-t border-white/10 bg-black/60 flex items-center justify-between gap-2 shrink-0">
+            <button type="button" onclick="clearSavedAdminState()" class="px-3 py-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-rose-300 border border-white/10 text-[11px] font-semibold transition">
+                Reset All Saved
+            </button>
+            <button type="button" onclick="saveAdminChangesPermanently()" data-testid="admin-save-permanent-btn" class="flex-1 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-extrabold text-xs uppercase tracking-wide transition shadow-lg">
+                💾 Save Jersey Permanently
+            </button>
+        </div>
+    </aside>
+
+    <!-- ================= 5. SLIDE-OVER SHOPPING BAG DRAWER ================= -->
+    <div id="bagBackdrop" onclick="toggleBagDrawer(false)" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+    <aside id="bagDrawer" class="fixed top-0 right-0 bottom-0 w-80 sm:w-96 bg-[#141417] text-white border-l border-white/10 z-50 translate-x-full transition-transform duration-300 flex flex-col justify-between p-6 shadow-2xl">
+        <div>
+            <div class="flex items-center justify-between border-b border-white/10 pb-4">
+                <div>
+                    <h3 class="text-sm font-bold uppercase tracking-wider text-amber-400">Lizba Shopping Bag</h3>
+                    <p class="text-[11px] text-neutral-400 mt-0.5">2026/27 Official Jerseys · Free Custom Print</p>
+                </div>
+                <button onclick="toggleBagDrawer(false)" class="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm font-bold">×</button>
+            </div>
+            <div id="bagItemsList" class="mt-4 space-y-3 max-h-[60vh] overflow-y-auto pr-1"></div>
+        </div>
+        <div class="border-t border-white/10 pt-4 space-y-3">
+            <div class="flex items-center justify-between text-sm font-bold">
+                <span>Subtotal</span>
+                <span id="bagSubtotal" class="text-emerald-400">₦0</span>
+            </div>
+            <button onclick="showToast('Paystack Checkout Ready — 3D Jersey Order Saved')" class="w-full py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-neutral-950 text-xs font-bold tracking-wide uppercase transition shadow">
+                Proceed to Checkout
+            </button>
+        </div>
+    </aside>
+
+    <!-- Notification Toast -->
+    <div id="toastBanner" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-amber-400 text-neutral-950 text-xs font-bold shadow-2xl opacity-0 pointer-events-none transition-opacity duration-300">
+        Notification
+    </div>
